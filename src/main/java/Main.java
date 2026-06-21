@@ -26,17 +26,65 @@ public class Main {
         }
     }
 
+    public static class CommandInfo {
+        public List<String> args = new ArrayList<>();
+        public File redirectOutFile = null;
+        public boolean appendOut = false;
+        public File redirectErrFile = null;
+        public boolean appendErr = false;
+    }
+
+    private static File resolveFile(String path) {
+        File file = new File(path);
+        if (!file.isAbsolute()) {
+            file = new File(currentDirectory, path);
+        }
+        return file;
+    }
+
     public static void execute(String input) {
         if (input == null || input.isEmpty()) {
             return;
         }
 
-        List<String> inputs = parseInput(input);
+        CommandInfo info = parseInput(input);
 
-        if (inputs.isEmpty()) {
+        if (info.args.isEmpty()) {
             return;
         }
 
+        java.io.PrintStream originalOut = System.out;
+        java.io.PrintStream originalErr = System.err;
+        java.io.FileOutputStream fosOut = null;
+        java.io.FileOutputStream fosErr = null;
+
+        try {
+            if (info.redirectOutFile != null) {
+                fosOut = new java.io.FileOutputStream(info.redirectOutFile, info.appendOut);
+                System.setOut(new java.io.PrintStream(fosOut));
+            }
+            if (info.redirectErrFile != null) {
+                fosErr = new java.io.FileOutputStream(info.redirectErrFile, info.appendErr);
+                System.setErr(new java.io.PrintStream(fosErr));
+            }
+
+            executeCommand(info);
+        } catch (IOException e) {
+            System.err.println(e.getMessage());
+        } finally {
+            if (fosOut != null) {
+                try { fosOut.close(); } catch (IOException e) {}
+            }
+            if (fosErr != null) {
+                try { fosErr.close(); } catch (IOException e) {}
+            }
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+        }
+    }
+
+    private static void executeCommand(CommandInfo info) {
+        List<String> inputs = info.args;
         String command = inputs.get(0);
 
         // exit
@@ -119,15 +167,24 @@ public class Main {
                 return;
             }
 
-            String[] paths = System.getenv("PATH").split(java.io.File.pathSeparator);
-
-            for (String p : paths) {
-                File file = new File(p, target);
-
+            if (target.contains("/") || target.contains(File.separator)) {
+                File file = new File(target);
+                if (!file.isAbsolute()) {
+                    file = new File(currentDirectory, target);
+                }
                 if (file.exists() && file.canExecute()) {
-                    System.out.println(
-                            target + " is " + file.getAbsolutePath());
+                    System.out.println(target + " is " + target);
                     return;
+                }
+            } else {
+                String[] paths = System.getenv("PATH").split(java.io.File.pathSeparator);
+                for (String p : paths) {
+                    File file = new File(p, target);
+                    if (file.exists() && file.canExecute()) {
+                        System.out.println(
+                                target + " is " + file.getAbsolutePath());
+                        return;
+                    }
                 }
             }
 
@@ -135,23 +192,29 @@ public class Main {
             return;
         }
 
-        // external commands
+        // external commands - check direct path first
+        boolean isDirectPath = command.contains("/") || command.contains(File.separator);
+        if (isDirectPath) {
+            File executableFile = new File(command);
+            if (!executableFile.isAbsolute()) {
+                executableFile = new File(currentDirectory, command);
+            }
+            if (executableFile.exists() && executableFile.canExecute()) {
+                runExternalProcess(info);
+            } else {
+                System.out.println(command + ": No such file or directory");
+            }
+            return;
+        }
+
+        // external commands - search PATH
         String[] paths = System.getenv("PATH").split(java.io.File.pathSeparator);
 
         for (String p : paths) {
             File executable = new File(p, command);
 
             if (executable.exists() && executable.canExecute()) {
-                try {
-                    ProcessBuilder pb = new ProcessBuilder(inputs);
-                    pb.directory(currentDirectory);
-                    pb.inheritIO();
-
-                    Process process = pb.start();
-                    process.waitFor();
-                } catch (IOException | InterruptedException e) {
-                }
-
+                runExternalProcess(info);
                 return;
             }
         }
@@ -159,10 +222,37 @@ public class Main {
         System.out.println(command + ": command not found");
     }
 
-    public static List<String> parseInput(String input) {
-        List<String> args = new ArrayList<>();
+    private static void runExternalProcess(CommandInfo info) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder(info.args);
+            pb.directory(currentDirectory);
+
+            if (info.redirectOutFile != null) {
+                pb.redirectOutput(info.appendOut ? ProcessBuilder.Redirect.appendTo(info.redirectOutFile) : ProcessBuilder.Redirect.to(info.redirectOutFile));
+            } else {
+                pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            }
+
+            if (info.redirectErrFile != null) {
+                pb.redirectError(info.appendErr ? ProcessBuilder.Redirect.appendTo(info.redirectErrFile) : ProcessBuilder.Redirect.to(info.redirectErrFile));
+            } else {
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            }
+
+            pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+
+            Process process = pb.start();
+            process.waitFor();
+        } catch (IOException | InterruptedException e) {
+            System.err.println(e.getMessage());
+        }
+    }
+
+    public static List<String> tokenize(String input) {
+        List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean insideSingleQuote = false;
+        boolean insideDoubleQuote = false;
         boolean inToken = false;
 
         for (int i = 0; i < input.length(); i++) {
@@ -174,16 +264,64 @@ public class Main {
                 } else {
                     current.append(c);
                 }
+            } else if (insideDoubleQuote) {
+                if (c == '\\') {
+                    if (i + 1 < input.length()) {
+                        char next = input.charAt(i + 1);
+                        if (next == '"' || next == '\\' || next == '$') {
+                            current.append(next);
+                            i++;
+                        } else {
+                            current.append(c);
+                        }
+                    } else {
+                        current.append(c);
+                    }
+                } else if (c == '"') {
+                    insideDoubleQuote = false;
+                } else {
+                    current.append(c);
+                }
             } else {
-                if (c == '\'') {
+                if (c == '\\') {
+                    if (i + 1 < input.length()) {
+                        current.append(input.charAt(i + 1));
+                        i++;
+                        inToken = true;
+                    }
+                } else if (c == '\'') {
                     insideSingleQuote = true;
+                    inToken = true;
+                } else if (c == '"') {
+                    insideDoubleQuote = true;
                     inToken = true;
                 } else if (c == ' ') {
                     if (inToken) {
-                        args.add(current.toString());
+                        tokens.add(current.toString());
                         current.setLength(0);
                         inToken = false;
                     }
+                } else if (c == '>') {
+                    if (inToken) {
+                        String currStr = current.toString();
+                        if (currStr.equals("1") || currStr.equals("2")) {
+                            // keep it in current
+                        } else {
+                            tokens.add(currStr);
+                            current.setLength(0);
+                            current.append(c);
+                        }
+                    } else {
+                        current.append(c);
+                    }
+                    inToken = true;
+                    if (i + 1 < input.length() && input.charAt(i + 1) == '>') {
+                        current.append('>');
+                        i++;
+                    }
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                    inToken = false;
                 } else {
                     current.append(c);
                     inToken = true;
@@ -192,9 +330,46 @@ public class Main {
         }
 
         if (inToken) {
-            args.add(current.toString());
+            tokens.add(current.toString());
         }
 
-        return args;
+        return tokens;
+    }
+
+    public static CommandInfo parseInput(String input) {
+        List<String> tokens = tokenize(input);
+        CommandInfo info = new CommandInfo();
+
+        for (int i = 0; i < tokens.size(); i++) {
+            String token = tokens.get(i);
+            if (token.equals(">") || token.equals("1>")) {
+                if (i + 1 < tokens.size()) {
+                    info.redirectOutFile = resolveFile(tokens.get(i + 1));
+                    info.appendOut = false;
+                    i++;
+                }
+            } else if (token.equals(">>") || token.equals("1>>")) {
+                if (i + 1 < tokens.size()) {
+                    info.redirectOutFile = resolveFile(tokens.get(i + 1));
+                    info.appendOut = true;
+                    i++;
+                }
+            } else if (token.equals("2>")) {
+                if (i + 1 < tokens.size()) {
+                    info.redirectErrFile = resolveFile(tokens.get(i + 1));
+                    info.appendErr = false;
+                    i++;
+                }
+            } else if (token.equals("2>>")) {
+                if (i + 1 < tokens.size()) {
+                    info.redirectErrFile = resolveFile(tokens.get(i + 1));
+                    info.appendErr = true;
+                    i++;
+                }
+            } else {
+                info.args.add(token);
+            }
+        }
+        return info;
     }
 }
