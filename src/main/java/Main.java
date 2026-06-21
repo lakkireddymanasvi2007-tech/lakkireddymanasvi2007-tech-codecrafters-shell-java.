@@ -223,8 +223,8 @@ public class Main {
                 // No extension possible
                 if (lastWasBell) {
                     // Second TAB: show all completions
-                    System.out.println();
-                    System.out.println(String.join("  ", completions));
+                    System.out.print("\r\n");
+                    System.out.print(String.join("  ", completions) + "\r\n");
                     System.out.print("$ " + buffer);
                     System.out.flush();
                     lastWasBell = false;
@@ -266,13 +266,12 @@ public class Main {
 
         while (true) {
             int b = stdin.read();
-            if (b < 0) { System.out.println(); break; } // EOF
+            if (b < 0) { System.out.print("\r\n"); System.out.flush(); break; } // EOF
 
             if (b == 3) {
                 // Ctrl+C
                 buffer.setLength(0);
-                System.out.println();
-                System.out.print("$ ");
+                System.out.print("\r\n$ ");
                 System.out.flush();
                 lastWasBell = false;
             } else if (b == 9) {
@@ -288,6 +287,7 @@ public class Main {
                 lastWasBell = false;
             } else if (b == 13 || b == 10) {
                 // Enter
+                setRawMode(false);
                 System.out.println();
                 System.out.flush();
                 String input = buffer.toString().trim();
@@ -296,15 +296,15 @@ public class Main {
 
                 if (!input.isEmpty()) {
                     history.add(input);
-                    setRawMode(false);
                     try {
                         execute(input);
                         notifyAndReapBackgroundJobs();
-                    } finally {
-                        setRawMode(true);
+                    } catch (Exception e) {
+                        // ignore
                     }
                 }
 
+                setRawMode(true);
                 System.out.print("$ ");
                 System.out.flush();
             } else if (b >= 32 && b < 127) {
@@ -431,8 +431,6 @@ public class Main {
 
     /** Handle pipeline where some stages are builtins */
     private static void executeMixedPipeline(List<CommandInfo> cmds) {
-        // For simplicity: run each builtin capturing stdout, pipe to next
-        // We use java.io.PipedInputStream/PipedOutputStream
         int n = cmds.size();
         try {
             java.io.PipedOutputStream[] pipes = new java.io.PipedOutputStream[n - 1];
@@ -446,24 +444,17 @@ public class Main {
             for (int i = 0; i < n; i++) {
                 final int idx = i;
                 final CommandInfo cmd = cmds.get(i);
-                final java.io.InputStream stdinPipe = (i == 0) ? System.in : ins[i - 1];
-                final java.io.OutputStream stdoutPipe = (i == n - 1) ? null : pipes[i];
+                final InputStream stdinPipe = (idx == 0) ? null : ins[idx - 1];
+                final java.io.OutputStream stdoutPipe = (idx == n - 1) ? null : pipes[idx];
 
                 Thread t = new Thread(() -> {
-                    PrintStream origOut = System.out;
-                    PrintStream origIn_unused = null;
                     try {
-                        if (stdoutPipe != null) {
-                            System.setOut(new PrintStream(stdoutPipe, true));
-                        }
-                        executeCommand(cmd);
+                        executeCommand(cmd, stdinPipe, stdoutPipe);
                         if (stdoutPipe != null) {
                             stdoutPipe.close();
                         }
                     } catch (Exception e) {
                         // ignore
-                    } finally {
-                        System.setOut(origOut);
                     }
                 });
                 threads.add(t);
@@ -480,8 +471,13 @@ public class Main {
     // Builtin + External Execution
     // -------------------------------------------------------------------------
     private static void executeCommand(CommandInfo info) {
+        executeCommand(info, null, null);
+    }
+
+    private static void executeCommand(CommandInfo info, InputStream in, java.io.OutputStream out) {
         if (info.args.isEmpty()) return;
         String command = info.args.get(0);
+        PrintStream ps = (out != null) ? new PrintStream(out, true) : System.out;
 
         if (command.equals("exit")) {
             int status = 0;
@@ -496,12 +492,12 @@ public class Main {
                 Job job = jobsList.get(i);
                 char marker = (i == n - 1) ? '+' : (i == n - 2) ? '-' : ' ';
                 if (job.process.isAlive()) {
-                    System.out.println("[" + job.id + "]" + marker + "  Running                 " + job.command + " &");
+                    ps.println("[" + job.id + "]" + marker + "  Running                 " + job.command + " &");
                 } else {
                     int exitCode = job.process.exitValue();
                     String statusStr = (exitCode == 0) ? "Done" : "Exit " + exitCode;
                     String spaces = " ".repeat(Math.max(1, 24 - statusStr.length()));
-                    System.out.println("[" + job.id + "]" + marker + "  " + statusStr + spaces + job.command);
+                    ps.println("[" + job.id + "]" + marker + "  " + statusStr + spaces + job.command);
                 }
             }
             jobsList.removeIf(j -> !j.process.isAlive());
@@ -514,12 +510,12 @@ public class Main {
                 if (i > 1) sb.append(' ');
                 sb.append(info.args.get(i));
             }
-            System.out.println(sb);
+            ps.println(sb);
             return;
         }
 
         if (command.equals("pwd")) {
-            System.out.println(currentDirectory.getAbsolutePath());
+            ps.println(currentDirectory.getAbsolutePath());
             return;
         }
 
@@ -530,44 +526,41 @@ public class Main {
             File dir = new File(path).isAbsolute() ? new File(path) : new File(currentDirectory, path);
             dir = dir.getAbsoluteFile().toPath().normalize().toFile();
             if (dir.exists() && dir.isDirectory()) currentDirectory = dir;
-            else System.out.println("cd: " + path + ": No such file or directory");
+            else ps.println("cd: " + path + ": No such file or directory");
             return;
         }
 
         if (command.equals("type")) {
             if (info.args.size() < 2) return;
             String target = info.args.get(1);
-            if (BUILTINS.contains(target)) { System.out.println(target + " is a shell builtin"); return; }
+            if (BUILTINS.contains(target)) { ps.println(target + " is a shell builtin"); return; }
             if (target.contains("/") || target.contains(File.separator)) {
                 File f = new File(target);
                 if (!f.isAbsolute()) f = new File(currentDirectory, target);
-                if (f.exists() && f.canExecute()) { System.out.println(target + " is " + target); return; }
+                if (f.exists() && f.canExecute()) { ps.println(target + " is " + target); return; }
             } else {
                 for (String p : System.getenv("PATH").split(File.pathSeparator)) {
                     File f = new File(p, target);
-                    if (f.exists() && f.canExecute()) { System.out.println(target + " is " + f.getAbsolutePath()); return; }
+                    if (f.exists() && f.canExecute()) { ps.println(target + " is " + f.getAbsolutePath()); return; }
                 }
             }
-            System.out.println(target + ": not found");
+            ps.println(target + ": not found");
             return;
         }
 
         if (command.equals("history")) {
-            // history [n] — show last n entries (or all)
             int limit = history.size();
             if (info.args.size() > 1) {
                 try { limit = Integer.parseInt(info.args.get(1)); } catch (NumberFormatException e) {}
             }
             int start = Math.max(0, history.size() - limit);
             for (int i = start; i < history.size(); i++) {
-                System.out.printf("  %4d  %s%n", i + 1, history.get(i));
+                ps.printf("  %4d  %s%n", i + 1, history.get(i));
             }
             return;
         }
 
         if (command.equals("complete")) {
-            // complete -W "word1 word2 ..." cmd
-            // Implements basic -W (wordlist) option
             List<String> a = info.args;
             if (a.size() >= 4 && a.get(1).equals("-W")) {
                 String wordlist = a.get(2);
@@ -575,12 +568,10 @@ public class Main {
                 List<String> words = new ArrayList<>(Arrays.asList(wordlist.split("\\s+")));
                 completionRegistry.put(cmd, words);
             } else if (a.size() == 1) {
-                // List all registered completions
                 for (Map.Entry<String, List<String>> e : completionRegistry.entrySet()) {
-                    System.out.println("complete -W \"" + String.join(" ", e.getValue()) + "\" " + e.getKey());
+                    ps.println("complete -W \"" + String.join(" ", e.getValue()) + "\" " + e.getKey());
                 }
             } else if (a.size() >= 2 && a.get(1).equals("-r")) {
-                // Unregister
                 if (a.size() >= 3) {
                     completionRegistry.remove(a.get(2));
                 } else {
@@ -594,20 +585,20 @@ public class Main {
         boolean isDirectPath = command.contains("/") || command.contains(File.separator);
         if (isDirectPath) {
             File exe = new File(command).isAbsolute() ? new File(command) : new File(currentDirectory, command);
-            if (exe.exists() && exe.canExecute()) runExternalProcess(info);
-            else System.out.println(command + ": No such file or directory");
+            if (exe.exists() && exe.canExecute()) runExternalProcess(info, in, out);
+            else ps.println(command + ": No such file or directory");
             return;
         }
 
         for (String p : System.getenv("PATH").split(File.pathSeparator)) {
             File exe = new File(p, command);
-            if (exe.exists() && exe.canExecute()) { runExternalProcess(info); return; }
+            if (exe.exists() && exe.canExecute()) { runExternalProcess(info, in, out); return; }
         }
 
-        System.out.println(command + ": command not found");
+        ps.println(command + ": command not found");
     }
 
-    private static void runExternalProcess(CommandInfo info) {
+    private static void runExternalProcess(CommandInfo info, InputStream customIn, java.io.OutputStream customOut) {
         try {
             ProcessBuilder pb = new ProcessBuilder(info.args);
             pb.directory(currentDirectory);
@@ -615,14 +606,28 @@ public class Main {
                 File p = info.redirectOutFile.getParentFile();
                 if (p != null && !p.exists()) p.mkdirs();
                 pb.redirectOutput(info.appendOut ? ProcessBuilder.Redirect.appendTo(info.redirectOutFile) : ProcessBuilder.Redirect.to(info.redirectOutFile));
+            } else if (customOut != null) {
+                pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
             } else { pb.redirectOutput(ProcessBuilder.Redirect.INHERIT); }
+            
             if (info.redirectErrFile != null) {
                 File p = info.redirectErrFile.getParentFile();
                 if (p != null && !p.exists()) p.mkdirs();
                 pb.redirectError(info.appendErr ? ProcessBuilder.Redirect.appendTo(info.redirectErrFile) : ProcessBuilder.Redirect.to(info.redirectErrFile));
             } else { pb.redirectError(ProcessBuilder.Redirect.INHERIT); }
-            pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+            
+            if (customIn != null) {
+                pb.redirectInput(ProcessBuilder.Redirect.PIPE);
+            } else { pb.redirectInput(ProcessBuilder.Redirect.INHERIT); }
+            
             Process process = pb.start();
+            if (customIn != null) {
+                copyStreamAsync(customIn, process.getOutputStream());
+            }
+            if (customOut != null) {
+                copyStreamAsync(process.getInputStream(), customOut);
+            }
+            
             if (info.isBackground) {
                 long pid = process.pid();
                 int jobId = getSmallestAvailableJobId();
@@ -638,6 +643,24 @@ public class Main {
         } catch (IOException | InterruptedException e) {
             System.err.println(e.getMessage());
         }
+    }
+
+    private static void copyStreamAsync(InputStream in, java.io.OutputStream out) {
+        new Thread(() -> {
+            try {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                    out.flush();
+                }
+            } catch (IOException e) {
+                // ignore
+            } finally {
+                try { out.close(); } catch (IOException e) {}
+                try { in.close(); } catch (IOException e) {}
+            }
+        }).start();
     }
 
     // -------------------------------------------------------------------------
