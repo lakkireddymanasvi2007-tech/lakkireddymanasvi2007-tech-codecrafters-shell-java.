@@ -107,7 +107,7 @@ public class Main {
                 return;
             }
 
-            String[] paths = System.getenv("PATH").split(":");
+            String[] paths = System.getenv("PATH").split(java.io.File.pathSeparator);
 
             for (String p : paths) {
                 File file = new File(p, target);
@@ -124,7 +124,7 @@ public class Main {
         }
 
         // external commands
-        String[] paths = System.getenv("PATH").split(":");
+        String[] paths = System.getenv("PATH").split(java.io.File.pathSeparator);
 
         for (String p : paths) {
             File executable = new File(p, command);
@@ -150,23 +150,36 @@ public class Main {
     public static List<String> parseInput(String input) {
         List<String> args = new ArrayList<>();
         StringBuilder current = new StringBuilder();
-
         boolean insideSingleQuote = false;
+        boolean inToken = false;
 
-        for (char c : input.toCharArray()) {
-            if (c == '\'') {
-                insideSingleQuote = !insideSingleQuote;
-            } else if (c == ' ' && !insideSingleQuote) {
-                if (current.length() > 0) {
-                    args.add(current.toString());
-                    current.setLength(0);
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+
+            if (insideSingleQuote) {
+                if (c == '\'') {
+                    insideSingleQuote = false;
+                } else {
+                    current.append(c);
                 }
             } else {
-                current.append(c);
+                if (c == '\'') {
+                    insideSingleQuote = true;
+                    inToken = true;
+                } else if (c == ' ') {
+                    if (inToken) {
+                        args.add(current.toString());
+                        current.setLength(0);
+                        inToken = false;
+                    }
+                } else {
+                    current.append(c);
+                    inToken = true;
+                }
             }
         }
 
-        if (current.length() > 0) {
+        if (inToken) {
             args.add(current.toString());
         }
 
