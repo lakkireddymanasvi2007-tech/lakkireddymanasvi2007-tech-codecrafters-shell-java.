@@ -135,7 +135,9 @@ public class Main {
                 } else {
                     int exitCode = job.process.exitValue();
                     String statusStr = (exitCode == 0) ? "Done" : "Exit " + exitCode;
-                    System.out.println("[" + job.id + "]" + marker + "  " + statusStr + "                    " + job.command + " &");
+                    int spacesCount = 24 - statusStr.length();
+                    String spaces = " ".repeat(Math.max(1, spacesCount));
+                    System.out.println("[" + job.id + "]" + marker + "  " + statusStr + spaces + job.command);
                 }
             }
             jobsList.removeIf(job -> !job.process.isAlive());
