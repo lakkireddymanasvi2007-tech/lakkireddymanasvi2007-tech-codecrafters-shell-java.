@@ -79,6 +79,8 @@ public class Main {
                 dir = new File(currentDirectory, path);
             }
 
+            dir = dir.getAbsoluteFile().toPath().normalize().toFile();
+
             if (dir.exists() && dir.isDirectory()) {
                 currentDirectory = dir;
             } else {
