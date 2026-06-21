@@ -32,8 +32,33 @@ public class Main {
                 String input = scanner.nextLine();
 
                 execute(input);
+                notifyAndReapBackgroundJobs();
             }
         }
+    }
+
+    private static void notifyAndReapBackgroundJobs() {
+        int n = jobsList.size();
+        List<Job> toRemove = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            Job job = jobsList.get(i);
+            if (!job.process.isAlive()) {
+                char marker = ' ';
+                if (i == n - 1) {
+                    marker = '+';
+                } else if (i == n - 2) {
+                    marker = '-';
+                }
+
+                int exitCode = job.process.exitValue();
+                String statusStr = (exitCode == 0) ? "Done" : "Exit " + exitCode;
+                int spacesCount = 24 - statusStr.length();
+                String spaces = " ".repeat(Math.max(1, spacesCount));
+                System.out.println("[" + job.id + "]" + marker + "  " + statusStr + spaces + job.command);
+                toRemove.add(job);
+            }
+        }
+        jobsList.removeAll(toRemove);
     }
 
     public static class CommandInfo {
