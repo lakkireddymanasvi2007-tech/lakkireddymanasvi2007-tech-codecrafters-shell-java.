@@ -120,13 +120,22 @@ public class Main {
 
         // jobs
         if (command.equals("jobs")) {
-            for (Job job : jobsList) {
+            int n = jobsList.size();
+            for (int i = 0; i < n; i++) {
+                Job job = jobsList.get(i);
+                char marker = ' ';
+                if (i == n - 1) {
+                    marker = '+';
+                } else if (i == n - 2) {
+                    marker = '-';
+                }
+
                 if (job.process.isAlive()) {
-                    System.out.println("[" + job.id + "]+  Running                 " + job.command + " &");
+                    System.out.println("[" + job.id + "]" + marker + "  Running                 " + job.command + " &");
                 } else {
                     int exitCode = job.process.exitValue();
                     String statusStr = (exitCode == 0) ? "Done" : "Exit " + exitCode;
-                    System.out.println("[" + job.id + "]+  " + statusStr + "                    " + job.command + " &");
+                    System.out.println("[" + job.id + "]" + marker + "  " + statusStr + "                    " + job.command + " &");
                 }
             }
             jobsList.removeIf(job -> !job.process.isAlive());
