@@ -453,6 +453,9 @@ public class Main {
                         if (stdoutPipe != null) {
                             stdoutPipe.close();
                         }
+                        if (stdinPipe != null) {
+                            stdinPipe.close();
+                        }
                     } catch (Exception e) {
                         // ignore
                     }
