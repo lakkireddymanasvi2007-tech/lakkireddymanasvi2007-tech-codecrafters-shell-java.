@@ -35,9 +35,13 @@ public class Main {
 
         List<String> inputs = parseInput(input);
 
+        if (inputs.isEmpty()) {
+            return;
+        }
+
         String command = inputs.get(0);
 
-        // echo builtin
+        // echo
         if (command.equals("echo")) {
             for (int i = 1; i < inputs.size(); i++) {
                 if (i > 1) {
@@ -49,7 +53,13 @@ public class Main {
             return;
         }
 
-        // cd builtin
+        // pwd
+        if (command.equals("pwd")) {
+            System.out.println(currentDirectory.getAbsolutePath());
+            return;
+        }
+
+        // cd
         if (command.equals("cd")) {
             if (inputs.size() < 2) {
                 return;
@@ -73,10 +83,43 @@ public class Main {
                 currentDirectory = dir;
             } else {
                 System.out.println(
-                    "cd: " + path + ": No such file or directory"
-                );
+                        "cd: " + path + ": No such file or directory");
             }
 
+            return;
+        }
+
+        // type
+        if (command.equals("type")) {
+            if (inputs.size() < 2) {
+                return;
+            }
+
+            String target = inputs.get(1);
+
+            if (target.equals("echo")
+                    || target.equals("exit")
+                    || target.equals("type")
+                    || target.equals("pwd")
+                    || target.equals("cd")) {
+
+                System.out.println(target + " is a shell builtin");
+                return;
+            }
+
+            String[] paths = System.getenv("PATH").split(":");
+
+            for (String p : paths) {
+                File file = new File(p, target);
+
+                if (file.exists() && file.canExecute()) {
+                    System.out.println(
+                            target + " is " + file.getAbsolutePath());
+                    return;
+                }
+            }
+
+            System.out.println(target + ": not found");
             return;
         }
 
@@ -89,17 +132,14 @@ public class Main {
             if (executable.exists() && executable.canExecute()) {
                 try {
                     ProcessBuilder pb = new ProcessBuilder(inputs);
-
-                    // important for cd to work
                     pb.directory(currentDirectory);
-
                     pb.inheritIO();
 
                     Process process = pb.start();
                     process.waitFor();
                 } catch (IOException | InterruptedException e) {
-                    // ignore
                 }
+
                 return;
             }
         }
