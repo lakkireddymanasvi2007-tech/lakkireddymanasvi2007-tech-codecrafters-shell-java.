@@ -107,6 +107,11 @@ public class Main {
             System.exit(status);
         }
 
+        // jobs
+        if (command.equals("jobs")) {
+            return;
+        }
+
         // echo
         if (command.equals("echo")) {
             for (int i = 1; i < inputs.size(); i++) {
@@ -169,7 +174,8 @@ public class Main {
                     || target.equals("exit")
                     || target.equals("type")
                     || target.equals("pwd")
-                    || target.equals("cd")) {
+                    || target.equals("cd")
+                    || target.equals("jobs")) {
 
                 System.out.println(target + " is a shell builtin");
                 return;
