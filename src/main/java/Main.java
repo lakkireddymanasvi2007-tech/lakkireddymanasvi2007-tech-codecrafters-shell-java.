@@ -321,7 +321,8 @@ public class Main {
                     if (inToken) {
                         String currStr = current.toString();
                         if (currStr.equals("1") || currStr.equals("2")) {
-                            // keep it in current
+                            // append > to make "1>" or "2>"
+                            current.append(c);
                         } else {
                             tokens.add(currStr);
                             current.setLength(0);
