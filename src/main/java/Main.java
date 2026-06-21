@@ -9,6 +9,16 @@ public class Main {
     private static File currentDirectory =
             new File(System.getProperty("user.dir"));
 
+    public static class Job {
+        public int id;
+        public long pid;
+        public String command;
+        public Process process;
+    }
+
+    private static final List<Job> jobsList = new ArrayList<>();
+    private static int nextJobId = 1;
+
     public static void main(String[] args) {
         try (Scanner scanner = new Scanner(System.in)) {
             while (true) {
@@ -32,6 +42,7 @@ public class Main {
         public boolean appendOut = false;
         public File redirectErrFile = null;
         public boolean appendErr = false;
+        public boolean isBackground = false;
     }
 
     private static File resolveFile(String path) {
@@ -109,6 +120,16 @@ public class Main {
 
         // jobs
         if (command.equals("jobs")) {
+            for (Job job : jobsList) {
+                if (job.process.isAlive()) {
+                    System.out.println("[" + job.id + "]+  Running                 " + job.command + " &");
+                } else {
+                    int exitCode = job.process.exitValue();
+                    String statusStr = (exitCode == 0) ? "Done" : "Exit " + exitCode;
+                    System.out.println("[" + job.id + "]+  " + statusStr + "                    " + job.command + " &");
+                }
+            }
+            jobsList.removeIf(job -> !job.process.isAlive());
             return;
         }
 
@@ -264,7 +285,19 @@ public class Main {
             pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
 
             Process process = pb.start();
-            process.waitFor();
+            if (info.isBackground) {
+                long pid = process.pid();
+                int jobId = nextJobId++;
+                Job job = new Job();
+                job.id = jobId;
+                job.pid = pid;
+                job.command = String.join(" ", info.args);
+                job.process = process;
+                jobsList.add(job);
+                System.out.println("[" + jobId + "] " + pid);
+            } else {
+                process.waitFor();
+            }
         } catch (IOException | InterruptedException e) {
             System.err.println(e.getMessage());
         }
@@ -345,6 +378,20 @@ public class Main {
                     tokens.add(current.toString());
                     current.setLength(0);
                     inToken = false;
+                } else if (c == '&') {
+                    if (inToken) {
+                        tokens.add(current.toString());
+                        current.setLength(0);
+                    }
+                    current.append(c);
+                    inToken = true;
+                    if (i + 1 < input.length() && input.charAt(i + 1) == '&') {
+                        current.append('&');
+                        i++;
+                    }
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                    inToken = false;
                 } else {
                     current.append(c);
                     inToken = true;
@@ -389,6 +436,8 @@ public class Main {
                     info.appendErr = true;
                     i++;
                 }
+            } else if (token.equals("&")) {
+                info.isBackground = true;
             } else {
                 info.args.add(token);
             }
