@@ -6,9 +6,11 @@ import java.util.Scanner;
 
 public class Main {
 
+    private static File currentDirectory =
+            new File(System.getProperty("user.dir"));
+
     public static void main(String[] args) {
         Scanner scanner = new Scanner(System.in);
-        InputExecutor executor = new InputExecutor();
 
         while (true) {
             System.out.print("$ ");
@@ -20,24 +22,23 @@ public class Main {
                 break;
             }
 
-            executor.execute(input);
+            execute(input);
         }
 
         scanner.close();
     }
-}
 
-class InputExecutor {
-
-    public void execute(String input) {
+    public static void execute(String input) {
         if (input == null || input.isEmpty()) {
             return;
         }
 
         List<String> inputs = parseInput(input);
 
-        // Built-in echo command
-        if (inputs.get(0).equals("echo")) {
+        String command = inputs.get(0);
+
+        // echo builtin
+        if (command.equals("echo")) {
             for (int i = 1; i < inputs.size(); i++) {
                 if (i > 1) {
                     System.out.print(" ");
@@ -48,50 +49,85 @@ class InputExecutor {
             return;
         }
 
-        // Find executable in PATH
-        String path = System.getenv("PATH");
-        String[] directories = path.split(":");
+        // cd builtin
+        if (command.equals("cd")) {
+            if (inputs.size() < 2) {
+                return;
+            }
 
-        for (String dir : directories) {
-            File file = new File(dir, inputs.get(0));
+            String path = inputs.get(1);
 
-            if (file.exists() && file.canExecute()) {
-                ProcessBuilder pb = new ProcessBuilder(inputs);
-                pb.inheritIO();
+            if (path.equals("~")) {
+                path = System.getenv("HOME");
+            }
 
+            File dir;
+
+            if (new File(path).isAbsolute()) {
+                dir = new File(path);
+            } else {
+                dir = new File(currentDirectory, path);
+            }
+
+            if (dir.exists() && dir.isDirectory()) {
+                currentDirectory = dir;
+            } else {
+                System.out.println(
+                    "cd: " + path + ": No such file or directory"
+                );
+            }
+
+            return;
+        }
+
+        // external commands
+        String[] paths = System.getenv("PATH").split(":");
+
+        for (String p : paths) {
+            File executable = new File(p, command);
+
+            if (executable.exists() && executable.canExecute()) {
                 try {
+                    ProcessBuilder pb = new ProcessBuilder(inputs);
+
+                    // important for cd to work
+                    pb.directory(currentDirectory);
+
+                    pb.inheritIO();
+
                     Process process = pb.start();
                     process.waitFor();
                 } catch (IOException | InterruptedException e) {
-                    // Ignore
+                    // ignore
                 }
                 return;
             }
         }
 
-        System.out.println(inputs.get(0) + ": command not found");
+        System.out.println(command + ": command not found");
     }
 
-    public List<String> parseInput(String input) {
+    public static List<String> parseInput(String input) {
         List<String> args = new ArrayList<>();
-        StringBuilder currentArg = new StringBuilder();
+        StringBuilder current = new StringBuilder();
+
         boolean insideSingleQuote = false;
 
         for (char c : input.toCharArray()) {
             if (c == '\'') {
                 insideSingleQuote = !insideSingleQuote;
             } else if (c == ' ' && !insideSingleQuote) {
-                if (currentArg.length() > 0) {
-                    args.add(currentArg.toString());
-                    currentArg.setLength(0);
+                if (current.length() > 0) {
+                    args.add(current.toString());
+                    current.setLength(0);
                 }
             } else {
-                currentArg.append(c);
+                current.append(c);
             }
         }
 
-        if (currentArg.length() > 0) {
-            args.add(currentArg.toString());
+        if (current.length() > 0) {
+            args.add(current.toString());
         }
 
         return args;
