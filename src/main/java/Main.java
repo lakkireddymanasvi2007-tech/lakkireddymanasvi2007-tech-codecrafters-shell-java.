@@ -17,7 +17,23 @@ public class Main {
     }
 
     private static final List<Job> jobsList = new ArrayList<>();
-    private static int nextJobId = 1;
+
+    private static int getSmallestAvailableJobId() {
+        int id = 1;
+        while (true) {
+            boolean used = false;
+            for (Job job : jobsList) {
+                if (job.id == id) {
+                    used = true;
+                    break;
+                }
+            }
+            if (!used) {
+                return id;
+            }
+            id++;
+        }
+    }
 
     public static void main(String[] args) {
         try (Scanner scanner = new Scanner(System.in)) {
@@ -323,7 +339,7 @@ public class Main {
             Process process = pb.start();
             if (info.isBackground) {
                 long pid = process.pid();
-                int jobId = nextJobId++;
+                int jobId = getSmallestAvailableJobId();
                 Job job = new Job();
                 job.id = jobId;
                 job.pid = pid;
