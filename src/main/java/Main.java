@@ -10,22 +10,20 @@ public class Main {
             new File(System.getProperty("user.dir"));
 
     public static void main(String[] args) {
-        Scanner scanner = new Scanner(System.in);
+        try (Scanner scanner = new Scanner(System.in)) {
+            while (true) {
+                System.out.print("$ ");
+                System.out.flush();
 
-        while (true) {
-            System.out.print("$ ");
-            System.out.flush();
+                if (!scanner.hasNextLine()) {
+                    break;
+                }
 
-            String input = scanner.nextLine();
+                String input = scanner.nextLine();
 
-            if (input.equals("exit 0")) {
-                break;
+                execute(input);
             }
-
-            execute(input);
         }
-
-        scanner.close();
     }
 
     public static void execute(String input) {
@@ -40,6 +38,18 @@ public class Main {
         }
 
         String command = inputs.get(0);
+
+        // exit
+        if (command.equals("exit")) {
+            int status = 0;
+            if (inputs.size() > 1) {
+                try {
+                    status = Integer.parseInt(inputs.get(1));
+                } catch (NumberFormatException e) {
+                }
+            }
+            System.exit(status);
+        }
 
         // echo
         if (command.equals("echo")) {
