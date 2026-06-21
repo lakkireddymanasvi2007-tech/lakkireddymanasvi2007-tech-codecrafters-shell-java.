@@ -60,10 +60,18 @@ public class Main {
 
         try {
             if (info.redirectOutFile != null) {
+                File parent = info.redirectOutFile.getParentFile();
+                if (parent != null && !parent.exists()) {
+                    parent.mkdirs();
+                }
                 fosOut = new java.io.FileOutputStream(info.redirectOutFile, info.appendOut);
                 System.setOut(new java.io.PrintStream(fosOut));
             }
             if (info.redirectErrFile != null) {
+                File parent = info.redirectErrFile.getParentFile();
+                if (parent != null && !parent.exists()) {
+                    parent.mkdirs();
+                }
                 fosErr = new java.io.FileOutputStream(info.redirectErrFile, info.appendErr);
                 System.setErr(new java.io.PrintStream(fosErr));
             }
@@ -228,12 +236,20 @@ public class Main {
             pb.directory(currentDirectory);
 
             if (info.redirectOutFile != null) {
+                File parent = info.redirectOutFile.getParentFile();
+                if (parent != null && !parent.exists()) {
+                    parent.mkdirs();
+                }
                 pb.redirectOutput(info.appendOut ? ProcessBuilder.Redirect.appendTo(info.redirectOutFile) : ProcessBuilder.Redirect.to(info.redirectOutFile));
             } else {
                 pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
             }
 
             if (info.redirectErrFile != null) {
+                File parent = info.redirectErrFile.getParentFile();
+                if (parent != null && !parent.exists()) {
+                    parent.mkdirs();
+                }
                 pb.redirectError(info.appendErr ? ProcessBuilder.Redirect.appendTo(info.redirectErrFile) : ProcessBuilder.Redirect.to(info.redirectErrFile));
             } else {
                 pb.redirectError(ProcessBuilder.Redirect.INHERIT);
